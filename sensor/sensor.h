@@ -15,6 +15,8 @@ public:
 signals:
 
 protected:
+    void enqueueLatestFile(const QString& folderPath, const QString& filter);
+
     QString sensorName;
     QQueue<QString> files;
 

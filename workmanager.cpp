@@ -10,6 +10,8 @@
 
 WorkManager::WorkManager(QObject *parent) : QObject(parent)
 {
+    connect(&watcher, &QFileSystemWatcher::directoryChanged,
+            this, &WorkManager::onFileSystemChanged);
     init();
 }
 
@@ -18,6 +20,8 @@ void WorkManager::init()
     // 설정값들 초기화
     QSettings settings(CONFIG_PATH, QSettings::IniFormat);
     rootPath = settings.value("setting/root_path").toString();
+    if (!rootPath.isEmpty())
+        rootPath = QDir(rootPath).absolutePath();
     savePath = settings.value("setting/save_path").toString();
     camNameList = settings.value("setting/cam_list").toStringList();
     saveDataTime = settings.value("setting/save_data_time").toInt();
@@ -32,6 +36,14 @@ void WorkManager::init()
     connectedSensor["lidar"] = new LidarSensor("lidar", this);
     // end
 
+
+    if (rootPath.isEmpty())
+    {
+        qWarning() << "[WARN] setting/root_path is empty";
+        return;
+    }
+
+    watchDirectory(rootPath);
 
     // 현재 작업중인 폴더 획득
     QDir dir(rootPath);
@@ -48,18 +60,10 @@ void WorkManager::init()
 
 
     QDir lidarDir(sensorPath + "/lidar");
-    QFileInfoList lidarFiList = lidarDir.entryInfoList({"*.raw"}, QDir::Files);
+    QFileInfoList lidarFiList = lidarDir.entryInfoList({"*.bin"}, QDir::Files);
 
-    if(lidarFiList.size() < saveDataTime)
-        currDir = sensorPath;
-    else
-        currDir = QString();
-
-    if(!currDir.isEmpty())
-    {
-        qDebug() << "[INFO] add to watchr - " + fi.absoluteFilePath();
-        addToWatcher(currDir);
-    }
+    if (saveDataTime <= 0 || lidarFiList.size() < saveDataTime)
+        addToWatcher(sensorPath);
 
     // end
 
@@ -67,50 +71,56 @@ void WorkManager::init()
 
 void WorkManager::addToWatcher(const QString& path)
 {
-    if(camNameList.isEmpty())
+    if (currDir != path)
+    {
+        const QStringList watchedPaths = watcher.directories();
+        for (const QString& watchedPath : watchedPaths)
+        {
+            if (watchedPath != rootPath)
+                watcher.removePath(watchedPath);
+        }
+        currDir = path;
+    }
+
+    watchDirectory(path);
+    const QDir dir(path);
+    for (auto sensor = connectedSensor.cbegin(); sensor != connectedSensor.cend(); ++sensor)
+        watchDirectory(dir.filePath(sensor.key()));
+}
+
+void WorkManager::watchDirectory(const QString& path)
+{
+    if (watcher.directories().contains(path))
         return;
 
-    QString lidarPath = path + "/lidar";
-    if(!watcher.directories().contains(lidarPath))
-    {
-        qDebug() << "[INFO] add to watchr - " + lidarPath;
-        watcher.addPath(lidarPath);
-    }
-
-    for(const QString& camName : camNameList)
-    {
-        QString camPath = path + "/" + camName;
-
-        if(!watcher.directories().contains(camPath))
-        {
-            qDebug() << "[INFO] add to watchr - " + camPath;
-            watcher.addPath(camPath);
-        }
-    }
-
+    if (QFileInfo(path).isDir() && watcher.addPath(path))
+        qDebug() << "[INFO] Watching directory" << path;
+    else
+        qWarning() << "[WARN] Failed to watch directory" << path;
 }
 
 void WorkManager::onFileSystemChanged(const QString& path)
 {
-    QFileInfo fi(path);
-    QString folderName = fi.baseName();
-    QDir dir(path);
-    QString baseName = fi.baseName();
-
-    if(path == rootPath)
+    if (path == rootPath)
     {
-        QFileInfoList fiList = dir.entryInfoList({"Sensor_Data*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-        QFileInfo fi = fiList.last();
-
-        qDebug() << "[INFO] add to watchr - " + fi.absoluteFilePath();
-        addToWatcher(fi.absoluteFilePath());
-
-
-    }else if(path != rootPath && folderName.startsWith("cam"))
-    {
-        connectedSensor[baseName]->enqueue(fi.absolutePath());
-    }else if(path != rootPath && folderName == "lidar")
-    {
-        connectedSensor["lidar"]->enqueue(fi.absolutePath());
+        const QDir dir(path);
+        const QFileInfoList sessions = dir.entryInfoList({"Sensor_Data*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+        if (!sessions.isEmpty() && sessions.last().absoluteFilePath() != currDir)
+            addToWatcher(sessions.last().absoluteFilePath());
+        return;
     }
+
+    const QFileInfo directory(path);
+    if (path == currDir)
+    {
+        if (directory.isDir())
+            addToWatcher(path);
+        return;
+    }
+
+    if (!directory.isDir() || directory.absolutePath() != currDir)
+        return;
+
+    if (Sensor* sensor = connectedSensor.value(directory.fileName()))
+        sensor->enqueue(path);
 }

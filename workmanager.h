@@ -19,6 +19,8 @@ public:
 signals:
 
 private:
+    void watchDirectory(const QString& path);
+
     QFileSystemWatcher watcher;
 
     // 설정 변수들
