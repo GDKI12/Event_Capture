@@ -72,14 +72,20 @@ void WorkManager::addToWatcher(const QString& path)
 
     QString lidarPath = path + "/lidar";
     if(!watcher.directories().contains(lidarPath))
+    {
+        qDebug() << "[INFO] add to watchr - " + lidarPath;
         watcher.addPath(lidarPath);
+    }
 
     for(const QString& camName : camNameList)
     {
         QString camPath = path + "/" + camName;
 
         if(!watcher.directories().contains(camPath))
+        {
+            qDebug() << "[INFO] add to watchr - " + camPath;
             watcher.addPath(camPath);
+        }
     }
 
 }
