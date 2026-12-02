@@ -32,45 +32,24 @@ exists(/usr/local/lib/libopencv_world.so)|exists(/usr/local/lib/libopencv_world.
 LIBS += -L/usr/local/lib -liceoryx_hoofs -liceoryx_platform -liceoryx_posh -liceoryx_posh_config -liceoryx_posh_gateway -liceoryx_posh_roudi
 
 SOURCES += \
-#    archivewriter.cpp \
-#    cliprecorder.cpp \
-#    folderplayback.cpp \
     main.cpp \
-#    mainwindow.cpp \
-#    missioncontroller.cpp \
-#    missionlogic.cpp \
-#    missionprocessor.cpp \
-#    missionwidget.cpp \
-#    sensorarchive.cpp \
-#    sensordata.cpp \
-#    videowidget.cpp \
-#    vlmcontroller.cpp \
- \#    workmanager.cpp
+    mainwindow.cpp \
+    sensordata.cpp \
     sensor/camerasensor.cpp \
     sensor/lidarsensor.cpp \
     sensor/sensor.cpp \
+    videowidget.cpp \
     workmanager.cpp
 
 HEADERS += \
-#    archivewriter.h \
-#    capturediagnostics.h \
-#    cliprecorder.h \
-#    Define.h \
-#    folderplayback.h \
-#    mainwindow.h \
-#    missioncontroller.h \
-#    missionlogic.h \
-#    missionprocessor.h \
-#    missionwidget.h \
-#    sensorarchive.h \
-#    sensordata.h \
-#    videowidget.h \
-#    vlmcontroller.h \
- \#    workmanager.h
+    Define.h \
     define.h \
+    mainwindow.h \
+    sensordata.h \
     sensor/camerasensor.h \
     sensor/lidarsensor.h \
     sensor/sensor.h \
+    videowidget.h \
     workmanager.h
 
 # Default rules for deployment.

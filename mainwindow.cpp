@@ -1,8 +1,6 @@
 #include "mainwindow.h"
 #include "videowidget.h"
 #include "workmanager.h"
-#include "missioncontroller.h"
-#include "missionwidget.h"
 
 #include <QComboBox>
 #include <QDateTime>
@@ -14,7 +12,7 @@
 #include <QThread>
 #include <QVBoxLayout>
 
-MainWindow::MainWindow(const FolderPlaybackOptions& options, QWidget* parent)
+MainWindow::MainWindow(QWidget* parent)
     : QMainWindow(parent)
 {
     setWindowTitle(tr("Event Capture"));
@@ -52,43 +50,20 @@ MainWindow::MainWindow(const FolderPlaybackOptions& options, QWidget* parent)
     rightWidget->setObjectName("rightWidget");
     rightWidget->setMinimumWidth(260);
     rightWidget->setStyleSheet("QFrame#rightWidget { background: white; border: 1px solid #315578; }");
-    auto* missionLayout = new QVBoxLayout(rightWidget);
+    auto* statusLayout = new QVBoxLayout(rightWidget);
+    statusLayout->setContentsMargins(12, 12, 12, 12);
+    auto* status = new QLabel(tr("카메라를 선택하세요."), rightWidget);
+    status->setObjectName("playbackStatus");
+    status->setWordWrap(true);
+    auto* session = new QLabel(tr("센서 데이터 구간 대기 중"), rightWidget);
+    session->setObjectName("playbackSession");
+    session->setWordWrap(true);
+    statusLayout->addWidget(status);
+    statusLayout->addWidget(session);
+    statusLayout->addStretch();
     receiverThread = new QThread(this);
-    workManager = new WorkManager(nullptr, options);
-    if (options.root.isEmpty()) {
-        missionLayout->setContentsMargins(0, 0, 0, 0);
-        auto* missionWidget = new MissionWidget(rightWidget);
-        missionLayout->addWidget(missionWidget);
-        missionController = new MissionController(this);
-        connect(workManager, &WorkManager::configurationLoaded, missionController, &MissionController::start);
-        connect(missionController, &MissionController::missionUpdated, missionWidget, &MissionWidget::showMission);
-        connect(missionController, &MissionController::missionUpdated, workManager, &WorkManager::acceptMission);
-        connect(missionController, &MissionController::promptsUpdated, workManager, &WorkManager::setPrompts);
-        connect(workManager, &WorkManager::missionCompletionRequested, missionController, &MissionController::completeMission);
-        connect(workManager, &WorkManager::processingStatusChanged, missionWidget, &MissionWidget::showProcessingStatus);
-        connect(workManager, &WorkManager::missionProgressChanged, missionWidget, &MissionWidget::showProgress);
-        connect(missionController, &MissionController::missionCheckFailed, missionWidget, &MissionWidget::showCheckFailed);
-        connect(missionController, &MissionController::heartbeatStatusChanged, missionWidget, &MissionWidget::showHeartbeatStatus);
-        connect(missionController, &MissionController::logMessage, this, &MainWindow::appendLog);
-    } else {
-        missionLayout->setContentsMargins(12, 12, 12, 12);
-        auto* status = new QLabel(rightWidget);
-        status->setObjectName("playbackStatus");
-        auto* session = new QLabel(tr("센서 데이터 구간 대기 중"), rightWidget);
-        session->setObjectName("playbackSession");
-        session->setWordWrap(true);
-        auto* queues = new QLabel(rightWidget);
-        queues->setObjectName("playbackQueues");
-        missionLayout->addWidget(status);
-        missionLayout->addWidget(session);
-        missionLayout->addWidget(queues);
-        missionLayout->addStretch();
-        connect(workManager, &WorkManager::playbackStatusChanged, status, &QLabel::setText);
-        connect(workManager, &WorkManager::playbackSessionChanged, this, [this, session, queues](const QString& folder, const QStringList& counts) {
-            session->setText(folder.isEmpty() ? tr("센서 데이터 구간 대기 중") : folder);
-            queues->setText(tr("대기 파일\n%1").arg(counts.join('\n')));
-        });
-    }
+    auto* workManager = new WorkManager;
+    connect(workManager, &WorkManager::sessionChanged, session, &QLabel::setText);
     content->addWidget(rightWidget, 2);
     layout->addLayout(content, 4);
 
@@ -114,44 +89,40 @@ MainWindow::MainWindow(const FolderPlaybackOptions& options, QWidget* parent)
     connect(receiverThread, &QThread::started, workManager, &WorkManager::start);
     connect(receiverThread, &QThread::finished, workManager, &QObject::deleteLater);
     connect(workManager, &WorkManager::logMessage, this, &MainWindow::appendLog);
-    connect(workManager, &WorkManager::cameraNamesChanged, this, [this](const QStringList& names) {
-        cameraSelector->clear();
-        cameraSelector->addItem(tr("캠 선택"), QString());
+    connect(workManager, &WorkManager::cameraNamesChanged, this, [this, status](const QStringList& names) {
         for (const QString& name : names)
             cameraSelector->addItem(name, name);
         cameraSelector->setEnabled(!names.isEmpty());
-        if (names.isEmpty())
-            videoWidget->clear(tr("설정에 등록된 카메라가 없습니다."));
+        if (names.isEmpty()) {
+            const auto message = tr("설정에 등록된 카메라가 없습니다.");
+            videoWidget->clear(message);
+            status->setText(message);
+        }
     });
-    connect(cameraSelector, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+    connect(cameraSelector, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, status](int) {
         const QString name = cameraSelector->currentData().toString();
-        videoWidget->clear(name.isEmpty() ? tr("카메라를 선택하세요.") : tr("%1: 영상 대기 중").arg(name));
+        const auto message = name.isEmpty() ? tr("카메라를 선택하세요.") : tr("%1 · 영상 대기 중").arg(name);
+        videoWidget->clear(message);
+        status->setText(message);
         emit cameraSelected(name);
     });
     connect(this, &MainWindow::cameraSelected, workManager, &WorkManager::selectCamera);
-    connect(workManager, &WorkManager::frameReady, this, [this](const QString& name, const QImage& image) {
-        if (name == cameraSelector->currentData().toString())
+    connect(workManager, &WorkManager::frameReady, this, [this, status](const QString& name, const QImage& image) {
+        if (name == cameraSelector->currentData().toString()) {
             videoWidget->setFrame(image);
+            status->setText(tr("%1 · 영상 표시 중").arg(name));
+        }
         emit frameConsumed();
     });
     connect(this, &MainWindow::frameConsumed, workManager, &WorkManager::acknowledgeFrame);
-    connect(workManager, &WorkManager::streamUnavailable, this, [this](const QString& name) {
-        if (name == cameraSelector->currentData().toString())
-            videoWidget->clear(tr("%1: 영상 수신 대기 중").arg(name));
-    });
     appendLog(tr("[INFO] Event Capture 시작"));
     receiverThread->start();
 }
 
 MainWindow::~MainWindow()
 {
-    if (missionController)
-        missionController->stop();
-    if (receiverThread->isRunning()) {
-        QMetaObject::invokeMethod(workManager, "stop", Qt::BlockingQueuedConnection);
-        receiverThread->quit();
-        receiverThread->wait();
-    }
+    receiverThread->quit();
+    receiverThread->wait();
 }
 
 void MainWindow::appendLog(const QString& message)

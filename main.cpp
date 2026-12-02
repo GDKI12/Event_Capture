@@ -1,10 +1,11 @@
 #include <QApplication>
-#include "workmanager.h"
+#include "mainwindow.h"
 
 int main(int argc, char *argv[])
 {
     QApplication a(argc, argv);
 
-    WorkManager workManager;
+    MainWindow window;
+    window.show();
     return a.exec();
 }
