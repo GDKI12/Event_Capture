@@ -7,5 +7,5 @@ CameraSensor::CameraSensor(const QString& sensorName, QObject* parent) : Sensor(
 
 void CameraSensor::enqueue(const QString& folderPath)
 {
-    enqueueLatestFile(folderPath, "*.raw");
+    enqueueLatestFile(folderPath, {"*.raw"});
 }

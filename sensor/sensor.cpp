@@ -11,7 +11,7 @@ Sensor::Sensor(QString sensorName, QObject *parent) : QObject(parent), sensorNam
 
 QString Sensor::getSensorName(){return sensorName;}
 
-void Sensor::enqueueLatestFile(const QString& folderPath, const QString& filter)
+void Sensor::enqueueLatestFile(const QString& folderPath, const QStringList& filter)
 {
     const QDir dir(folderPath);
     const QFileInfoList entries = dir.entryInfoList({filter}, QDir::Files, QDir::Name);

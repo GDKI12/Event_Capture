@@ -67,6 +67,7 @@ HEADERS += \
 #    videowidget.h \
 #    vlmcontroller.h \
  \#    workmanager.h
+    define.h \
     sensor/camerasensor.h \
     sensor/lidarsensor.h \
     sensor/sensor.h \

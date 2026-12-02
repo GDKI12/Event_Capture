@@ -8,6 +8,8 @@
 #include <sensor/camerasensor.h>
 #include <sensor/lidarsensor.h>
 
+#include "define.h"
+
 WorkManager::WorkManager(QObject *parent) : QObject(parent)
 {
     connect(&watcher, &QFileSystemWatcher::directoryChanged,
@@ -60,7 +62,7 @@ void WorkManager::init()
 
 
     QDir lidarDir(sensorPath + "/lidar");
-    QFileInfoList lidarFiList = lidarDir.entryInfoList({"*.bin"}, QDir::Files);
+    QFileInfoList lidarFiList = lidarDir.entryInfoList(Lidar_Extention, QDir::Files);
 
     if (saveDataTime <= 0 || lidarFiList.size() < saveDataTime)
         addToWatcher(sensorPath);

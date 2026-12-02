@@ -1,4 +1,5 @@
 #include "lidarsensor.h"
+#include "define.h"
 
 LidarSensor::LidarSensor(const QString& sensorName, QObject* parent) : Sensor(sensorName, parent)
 {
@@ -7,5 +8,5 @@ LidarSensor::LidarSensor(const QString& sensorName, QObject* parent) : Sensor(se
 
 void LidarSensor::enqueue(const QString& folderPath)
 {
-    enqueueLatestFile(folderPath, "*.bin");
+    enqueueLatestFile(folderPath, Lidar_Extention);
 }
