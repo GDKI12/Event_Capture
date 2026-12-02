@@ -1,79 +1,35 @@
 #ifndef WORKMANAGER_H
 #define WORKMANAGER_H
 
-#include <QElapsedTimer>
-#include <QImage>
-#include <QJsonObject>
-#include <QMap>
+#include <QFileSystemWatcher>
+#include <QHash>
 #include <QObject>
-#include <QStringList>
-#include "Define.h"
+#include "sensor/sensor.h"
 
-class QTimer;
-class MissionProcessor;
+const QString CONFIG_PATH = "../config/config.ini";
 
 class WorkManager : public QObject
 {
     Q_OBJECT
-    friend class ImageInputTests;
 public:
-    explicit WorkManager(QObject* parent = nullptr);
-    ~WorkManager() override;
-    bool init();
-    void initConfig();
-
-public slots:
-    void start();
-    void stop();
-    void selectCamera(const QString& cameraName);
-    void receiveGrabFrame();
-    void acknowledgeFrame();
-    void acceptMission(const QJsonObject& mission);
-    void setPrompts(const QJsonObject& prompts);
-
+    explicit WorkManager(QObject *parent = nullptr);
+    void init();
+    void addToWatcher(const QString& path);
+    void onFileSystemChanged(const QString& path);
 signals:
-    void configurationLoaded(const QString& configPath);
-    void cameraNamesChanged(const QStringList& cameraNames);
-    void frameReady(const QString& cameraName, const QImage& image);
-    void streamUnavailable(const QString& cameraName);
-    void logMessage(const QString& message);
-    void processingStatusChanged(const QString& status);
-    void missionProgressChanged(int saved, int target);
-    void inferenceResult(const QString& answer);
-    void missionCompletionRequested(const QString& dispatchId);
 
 private:
-    void setStreamStatus(const QString& status);
-    void consumeImageFrame(const CustomCamDataType& frame);
-    void receiveLidarFrames();
+    QFileSystemWatcher watcher;
 
-    PoshRuntime* _runtime = nullptr;
-    QString currCamName;
-    QVector<QString> camNameList;
-    QMap<QString, Subscriber<CustomCamDataType>*> camSubscribers;
-    Subscriber<CustomLidarDataType>* lidarSubscriber = nullptr;
-    QString lidarStatus;
-    QTimer* receiveTimer = nullptr;
-    QTimer* connectionTimer = nullptr;
-    QElapsedTimer lastFrame;
-    QString streamStatus;
-    QString pixelFormat;
-    bool framePending = false;
-    bool waitingForRouDi = false;
-    bool configValid = false;
-    MissionProcessor* processor = nullptr;
-#ifndef QT_NO_DEBUG
-    double debugCameraTimestamp = 0;
-    double debugLidarTimestamp = 0;
-    QElapsedTimer debugCameraArrival;
-    QElapsedTimer debugReceivePoll;
-#endif
-
-    QString baseURL;
-    QString authId;
-    QString secretKey;
+    // 설정 변수들
     QString rootPath;
     QString savePath;
+    QStringList camNameList;
+    int saveDataTime;
+
+    QString currDir;
+    QHash<QString, Sensor*> connectedSensor;
+
 };
 
 #endif // WORKMANAGER_H

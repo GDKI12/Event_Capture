@@ -45,19 +45,37 @@ double SensorData::timestampMs(double timestamp)
     return timestamp;
 }
 
+int SensorData::cameraChannels(const QString& pixelFormat)
+{
+    if (pixelFormat == "bgr8" || pixelFormat == "rgb8")
+        return 3;
+    if (pixelFormat == "mono8" || pixelFormat == "gray8" || pixelFormat == "bayer_rggb8"
+        || pixelFormat == "bayer_bggr8" || pixelFormat == "bayer_grbg8" || pixelFormat == "bayer_gbrg8")
+        return 1;
+    return 0;
+}
+
 QImage SensorData::cameraImage(const CustomCamDataType& frame, const QString& pixelFormat, QString& error)
 {
-    error.clear();
-    const bool threeChannels = pixelFormat == "bgr8" || pixelFormat == "rgb8";
-    const quint64 bytes = quint64(frame.width) * frame.height * (threeChannels ? 3U : 1U);
+    const quint64 bytes = quint64(frame.width) * frame.height * cameraChannels(pixelFormat);
     if (frame.width == 0 || frame.height == 0 || frame.width > 2048 || frame.height > 1536
         || bytes > sizeof(frame.data)) {
         error = QStringLiteral("영상 해상도 또는 공유 메모리 데이터 크기가 잘못되었습니다.");
         return {};
     }
+    return cameraImage(frame.data, int(frame.width), int(frame.height), pixelFormat, error);
+}
+
+QImage SensorData::cameraImage(const uchar* data, int width, int height, const QString& pixelFormat, QString& error)
+{
+    error.clear();
+    const int channels = cameraChannels(pixelFormat);
+    if (channels == 0) {
+        error = QStringLiteral("지원하지 않는 Image 픽셀 형식: %1").arg(pixelFormat);
+        return {};
+    }
     try {
-        const cv::Mat raw(int(frame.height), int(frame.width), threeChannels ? CV_8UC3 : CV_8UC1,
-                          const_cast<uint8_t*>(frame.data));
+        const cv::Mat raw(height, width, channels == 3 ? CV_8UC3 : CV_8UC1, const_cast<uchar*>(data));
         cv::Mat rgb;
         if (pixelFormat == "bgr8")
             cv::cvtColor(raw, rgb, cv::COLOR_BGR2RGB);
@@ -71,12 +89,8 @@ QImage SensorData::cameraImage(const CustomCamDataType& frame, const QString& pi
             cv::cvtColor(raw, rgb, cv::COLOR_BayerRG2RGB);
         else if (pixelFormat == "bayer_grbg8")
             cv::cvtColor(raw, rgb, cv::COLOR_BayerGB2RGB);
-        else if (pixelFormat == "bayer_gbrg8")
-            cv::cvtColor(raw, rgb, cv::COLOR_BayerGR2RGB);
-        else {
-            error = QStringLiteral("지원하지 않는 Image 픽셀 형식: %1").arg(pixelFormat);
-            return {};
-        }
+        else
+            cv::cvtColor(raw, rgb, cv::COLOR_BayerGR2RGB); // bayer_gbrg8
         return QImage(rgb.data, rgb.cols, rgb.rows, int(rgb.step), QImage::Format_RGB888).copy();
     } catch (const cv::Exception& exception) {
         error = QString::fromUtf8(exception.what());

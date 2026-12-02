@@ -21,40 +21,55 @@ INCLUDEPATH += /usr/local/include/opencv4
 ### iceoryx - v2.90.0
 INCLUDEPATH += /usr/local/include/iceoryx/v2.90.0
 
-### opencv-4.5.1 - build from soruce --> opencv-4.x
-LIBS += -L/usr/local/lib -lopencv_world
+### OpenCV 4.x may be built as a single library or as separate modules.
+LIBS += -L/usr/local/lib
+exists(/usr/local/lib/libopencv_world.so)|exists(/usr/local/lib/libopencv_world.a) {
+    LIBS += -lopencv_world
+} else {
+    LIBS += -lopencv_imgproc -lopencv_core
+}
 ### iceoryx
 LIBS += -L/usr/local/lib -liceoryx_hoofs -liceoryx_platform -liceoryx_posh -liceoryx_posh_config -liceoryx_posh_gateway -liceoryx_posh_roudi
 
 SOURCES += \
-    archivewriter.cpp \
-    cliprecorder.cpp \
+#    archivewriter.cpp \
+#    cliprecorder.cpp \
+#    folderplayback.cpp \
     main.cpp \
-    mainwindow.cpp \
-    missioncontroller.cpp \
-    missionlogic.cpp \
-    missionprocessor.cpp \
-    missionwidget.cpp \
-    sensorarchive.cpp \
-    sensordata.cpp \
-    videowidget.cpp \
-    vlmcontroller.cpp \
+#    mainwindow.cpp \
+#    missioncontroller.cpp \
+#    missionlogic.cpp \
+#    missionprocessor.cpp \
+#    missionwidget.cpp \
+#    sensorarchive.cpp \
+#    sensordata.cpp \
+#    videowidget.cpp \
+#    vlmcontroller.cpp \
+ \#    workmanager.cpp
+    sensor/camerasensor.cpp \
+    sensor/lidarsensor.cpp \
+    sensor/sensor.cpp \
     workmanager.cpp
 
 HEADERS += \
-    archivewriter.h \
-    capturediagnostics.h \
-    cliprecorder.h \
-    Define.h \
-    mainwindow.h \
-    missioncontroller.h \
-    missionlogic.h \
-    missionprocessor.h \
-    missionwidget.h \
-    sensorarchive.h \
-    sensordata.h \
-    videowidget.h \
-    vlmcontroller.h \
+#    archivewriter.h \
+#    capturediagnostics.h \
+#    cliprecorder.h \
+#    Define.h \
+#    folderplayback.h \
+#    mainwindow.h \
+#    missioncontroller.h \
+#    missionlogic.h \
+#    missionprocessor.h \
+#    missionwidget.h \
+#    sensorarchive.h \
+#    sensordata.h \
+#    videowidget.h \
+#    vlmcontroller.h \
+ \#    workmanager.h
+    sensor/camerasensor.h \
+    sensor/lidarsensor.h \
+    sensor/sensor.h \
     workmanager.h
 
 # Default rules for deployment.

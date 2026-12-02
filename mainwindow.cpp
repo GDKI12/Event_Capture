@@ -14,7 +14,7 @@
 #include <QThread>
 #include <QVBoxLayout>
 
-MainWindow::MainWindow(QWidget *parent)
+MainWindow::MainWindow(const FolderPlaybackOptions& options, QWidget* parent)
     : QMainWindow(parent)
 {
     setWindowTitle(tr("Event Capture"));
@@ -53,9 +53,42 @@ MainWindow::MainWindow(QWidget *parent)
     rightWidget->setMinimumWidth(260);
     rightWidget->setStyleSheet("QFrame#rightWidget { background: white; border: 1px solid #315578; }");
     auto* missionLayout = new QVBoxLayout(rightWidget);
-    missionLayout->setContentsMargins(0, 0, 0, 0);
-    auto* missionWidget = new MissionWidget(rightWidget);
-    missionLayout->addWidget(missionWidget);
+    receiverThread = new QThread(this);
+    workManager = new WorkManager(nullptr, options);
+    if (options.root.isEmpty()) {
+        missionLayout->setContentsMargins(0, 0, 0, 0);
+        auto* missionWidget = new MissionWidget(rightWidget);
+        missionLayout->addWidget(missionWidget);
+        missionController = new MissionController(this);
+        connect(workManager, &WorkManager::configurationLoaded, missionController, &MissionController::start);
+        connect(missionController, &MissionController::missionUpdated, missionWidget, &MissionWidget::showMission);
+        connect(missionController, &MissionController::missionUpdated, workManager, &WorkManager::acceptMission);
+        connect(missionController, &MissionController::promptsUpdated, workManager, &WorkManager::setPrompts);
+        connect(workManager, &WorkManager::missionCompletionRequested, missionController, &MissionController::completeMission);
+        connect(workManager, &WorkManager::processingStatusChanged, missionWidget, &MissionWidget::showProcessingStatus);
+        connect(workManager, &WorkManager::missionProgressChanged, missionWidget, &MissionWidget::showProgress);
+        connect(missionController, &MissionController::missionCheckFailed, missionWidget, &MissionWidget::showCheckFailed);
+        connect(missionController, &MissionController::heartbeatStatusChanged, missionWidget, &MissionWidget::showHeartbeatStatus);
+        connect(missionController, &MissionController::logMessage, this, &MainWindow::appendLog);
+    } else {
+        missionLayout->setContentsMargins(12, 12, 12, 12);
+        auto* status = new QLabel(rightWidget);
+        status->setObjectName("playbackStatus");
+        auto* session = new QLabel(tr("센서 데이터 구간 대기 중"), rightWidget);
+        session->setObjectName("playbackSession");
+        session->setWordWrap(true);
+        auto* queues = new QLabel(rightWidget);
+        queues->setObjectName("playbackQueues");
+        missionLayout->addWidget(status);
+        missionLayout->addWidget(session);
+        missionLayout->addWidget(queues);
+        missionLayout->addStretch();
+        connect(workManager, &WorkManager::playbackStatusChanged, status, &QLabel::setText);
+        connect(workManager, &WorkManager::playbackSessionChanged, this, [this, session, queues](const QString& folder, const QStringList& counts) {
+            session->setText(folder.isEmpty() ? tr("센서 데이터 구간 대기 중") : folder);
+            queues->setText(tr("대기 파일\n%1").arg(counts.join('\n')));
+        });
+    }
     content->addWidget(rightWidget, 2);
     layout->addLayout(content, 4);
 
@@ -76,19 +109,6 @@ MainWindow::MainWindow(QWidget *parent)
     logLayout->addWidget(logView);
     layout->addWidget(logPanel, 1);
 
-    receiverThread = new QThread(this);
-    workManager = new WorkManager;
-    missionController = new MissionController(this);
-    connect(workManager, &WorkManager::configurationLoaded, missionController, &MissionController::start);
-    connect(missionController, &MissionController::missionUpdated, missionWidget, &MissionWidget::showMission);
-    connect(missionController, &MissionController::missionUpdated, workManager, &WorkManager::acceptMission);
-    connect(missionController, &MissionController::promptsUpdated, workManager, &WorkManager::setPrompts);
-    connect(workManager, &WorkManager::missionCompletionRequested, missionController, &MissionController::completeMission);
-    connect(workManager, &WorkManager::processingStatusChanged, missionWidget, &MissionWidget::showProcessingStatus);
-    connect(workManager, &WorkManager::missionProgressChanged, missionWidget, &MissionWidget::showProgress);
-    connect(missionController, &MissionController::missionCheckFailed, missionWidget, &MissionWidget::showCheckFailed);
-    connect(missionController, &MissionController::heartbeatStatusChanged, missionWidget, &MissionWidget::showHeartbeatStatus);
-    connect(missionController, &MissionController::logMessage, this, &MainWindow::appendLog);
     workManager->moveToThread(receiverThread);
 
     connect(receiverThread, &QThread::started, workManager, &WorkManager::start);
@@ -105,7 +125,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(cameraSelector, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
         const QString name = cameraSelector->currentData().toString();
-        videoWidget->clear(name.isEmpty() ? tr("카메라를 선택하세요.") : tr("%1: 영상 수신 대기 중").arg(name));
+        videoWidget->clear(name.isEmpty() ? tr("카메라를 선택하세요.") : tr("%1: 영상 대기 중").arg(name));
         emit cameraSelected(name);
     });
     connect(this, &MainWindow::cameraSelected, workManager, &WorkManager::selectCamera);
@@ -125,7 +145,8 @@ MainWindow::MainWindow(QWidget *parent)
 
 MainWindow::~MainWindow()
 {
-    missionController->stop();
+    if (missionController)
+        missionController->stop();
     if (receiverThread->isRunning()) {
         QMetaObject::invokeMethod(workManager, "stop", Qt::BlockingQueuedConnection);
         receiverThread->quit();

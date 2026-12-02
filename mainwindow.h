@@ -15,7 +15,7 @@ class MainWindow : public QMainWindow
     Q_OBJECT
 
 public:
-    MainWindow(QWidget *parent = nullptr);
+    explicit MainWindow(const FolderPlaybackOptions& options, QWidget* parent = nullptr);
     ~MainWindow();
 
 signals:
