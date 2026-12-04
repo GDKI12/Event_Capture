@@ -97,6 +97,11 @@ MainWindow::MainWindow(QWidget* parent)
     // 미션관련 이벤트들
     connect(workManager, &WorkManager::configurationLoaded, missionController, &MissionController::start);
     connect(missionController, &MissionController::missionUpdated, missionWidget, &MissionWidget::showMission);
+    connect(missionController, &MissionController::missionUpdated, workManager, &WorkManager::acceptMission);
+    connect(missionController, &MissionController::promptsUpdated, workManager, &WorkManager::setPrompts);
+    connect(workManager, &WorkManager::missionStatusChanged, missionWidget, &MissionWidget::showProcessingStatus);
+    connect(workManager, &WorkManager::missionProgressChanged, missionWidget, &MissionWidget::showProgress);
+    connect(workManager, &WorkManager::missionCompletionRequested, missionController, &MissionController::completeMission);
     connect(missionController, &MissionController::missionCheckFailed, missionWidget, &MissionWidget::showCheckFailed);
     connect(missionController, &MissionController::heartbeatStatusChanged, missionWidget, &MissionWidget::showHeartbeatStatus);
     connect(missionController, &MissionController::logMessage, this, &MainWindow::appendLog);

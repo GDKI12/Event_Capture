@@ -8,5 +8,5 @@ LidarSensor::LidarSensor(const QString& sensorName, QObject* parent) : Sensor(se
 
 void LidarSensor::enqueue(const QString& folderPath)
 {
-    enqueueLatestFile(folderPath, Lidar_Extention);
+    enqueueFiles(folderPath, Lidar_Extention);
 }

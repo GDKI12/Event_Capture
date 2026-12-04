@@ -1,4 +1,4 @@
-QT       += core gui network
+QT       += core gui network concurrent
 
 greaterThan(QT_MAJOR_VERSION, 4): QT += widgets
 
@@ -30,6 +30,8 @@ exists(/usr/local/lib/libopencv_world.so)|exists(/usr/local/lib/libopencv_world.
 SOURCES += \
     main.cpp \
     mainwindow.cpp \
+    capturefiles.cpp \
+    missioncapture.cpp \
     sensordata.cpp \
     sensor/camerasensor.cpp \
     sensor/lidarsensor.cpp \
@@ -44,6 +46,8 @@ SOURCES += \
 HEADERS += \
     define.h \
     mainwindow.h \
+    capturefiles.h \
+    missioncapture.h \
     sensordata.h \
     sensor/camerasensor.h \
     sensor/lidarsensor.h \

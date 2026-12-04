@@ -166,8 +166,8 @@ void MissionController::pollMission()
         hasMission = true;
         missionTimer.stop();
         const QJsonObject mission = missions.first().toObject();
-        activeMissionId = mission.value("dispatchId").toString();
-        emit logMessage(tr("[INFO] 미션 수신: dispatchId=%1").arg(mission.value("dispatchId").toString()));
+        activeMissionId = mission.value("dispatchId").toString().trimmed();
+        emit logMessage(tr("[INFO] 미션 수신: dispatchId=%1").arg(activeMissionId));
         emit missionUpdated(mission);
     });
 }

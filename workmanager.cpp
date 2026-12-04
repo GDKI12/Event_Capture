@@ -5,6 +5,7 @@
 #include <QSettings>
 
 #include "define.h"
+#include "missioncapture.h"
 #include "sensor/camerasensor.h"
 #include "sensor/lidarsensor.h"
 
@@ -36,24 +37,20 @@ WorkManager::WorkManager(QObject *parent) : QObject(parent), watcher(this), prev
 void WorkManager::start()
 {
     const QSettings settings(configPath(), QSettings::IniFormat);
-    rootPath = settings.value("setting/root_path").toString();
-    savePath = settings.value("setting/save_path").toString();
+    rootPath = settings.value("setting/root_path").toString().trimmed();
+    if (!rootPath.isEmpty())
+        rootPath = QFileInfo(rootPath).absoluteFilePath();
+    savePath = settings.value("setting/save_path").toString().trimmed();
+    if (!savePath.isEmpty())
+        savePath = QFileInfo(savePath).absoluteFilePath();
 
     QStringList camNameList = settings.value("setting/cam_list").toStringList();
     camNameList.removeAll(QString());
     camNameList.removeAll(QStringLiteral("lidar"));
     camNameList.removeDuplicates();
 
-    vlm_cam_list = settings.value("setting/cam_list").toStringList();
-    vlm_cam_list.removeAll(QString());
-    vlm_cam_list.removeAll(QStringLiteral("lidar"));
-    vlm_cam_list.removeDuplicates();
-
-    const int saveDataTime = settings.value("setting/save_data_time").toInt();
     rawSize = QSize(settings.value("raw/width", 2048).toInt(), settings.value("raw/height", 1536).toInt());
     rawFormat = settings.value("raw/pixel_format", "bayer_rggb8").toString().trimmed().toLower();
-
-    emit configurationLoaded(QFileInfo(settings.fileName()).absoluteFilePath());
 
     for (const QString& camName : camNameList) {
         CameraSensor* camera = new CameraSensor(camName, this);
@@ -63,6 +60,27 @@ void WorkManager::start()
 
     connectedSensor["lidar"] = new LidarSensor("lidar", this);
     emit cameraNamesChanged(camNameList);
+
+    QStringList vlmCameras;
+    const QStringList configuredVlmCameras = settings.value("setting/vlm_cam_list").toStringList();
+    for (const QString& name : configuredVlmCameras) {
+        if (cameras.contains(name) && !vlmCameras.contains(name))
+            vlmCameras.append(name);
+        else if (!name.isEmpty() && !cameras.contains(name))
+            emit logMessage(tr("[WARN] vlm_cam_list에서 설정되지 않은 카메라를 제외합니다: %1").arg(name));
+    }
+    const QString configFile = QFileInfo(settings.fileName()).absoluteFilePath();
+    QStringList archiveSensors = camNameList;
+    archiveSensors.append(QStringLiteral("lidar"));
+    missionCapture = new MissionCapture(configFile, savePath, vlmCameras, archiveSensors, rawSize, rawFormat, this);
+    connect(missionCapture, &MissionCapture::logMessage, this, &WorkManager::logMessage);
+    connect(missionCapture, &MissionCapture::statusChanged, this, &WorkManager::missionStatusChanged);
+    connect(missionCapture, &MissionCapture::progressChanged, this, &WorkManager::missionProgressChanged);
+    connect(missionCapture, &MissionCapture::completionRequested, this, &WorkManager::missionCompletionRequested);
+    QTimer* missionTimer = new QTimer(this);
+    connect(missionTimer, &QTimer::timeout, this, [this] { missionCapture->poll(currDir, connectedSensor); });
+    missionTimer->start(200);
+    emit configurationLoaded(configFile);
 
     if (rootPath.isEmpty())
     {
@@ -77,15 +95,17 @@ void WorkManager::start()
         return;
     }
 
-    const QString sensorPath = session.absoluteFilePath();
-    const QDir lidarDir(QDir(sensorPath).filePath("lidar"));
-    if (saveDataTime <= 0 || lidarDir.entryList(Lidar_Extention, QDir::Files).size() < saveDataTime) {
-        addToWatcher(sensorPath);
-    } else {
-        const QDir directory(sensorPath);
-        for (QHash<QString, CameraSensor*>::const_iterator camera = cameras.cbegin(); camera != cameras.cend(); ++camera)
-            camera.value()->enqueue(directory.filePath(camera.key()));
-    }
+    addToWatcher(session.absoluteFilePath());
+}
+
+void WorkManager::acceptMission(const QJsonObject& mission)
+{
+    missionCapture->acceptMission(mission);
+}
+
+void WorkManager::setPrompts(const QJsonObject& prompts)
+{
+    missionCapture->setPrompts(prompts);
 }
 
 void WorkManager::selectCamera(const QString& name)
@@ -127,6 +147,8 @@ void WorkManager::addToWatcher(const QString& path)
             if (watchedPath != rootPath)
                 watcher.removePath(watchedPath);
         }
+        for (Sensor* sensor : connectedSensor)
+            sensor->clearFiles();
         currDir = path;
     }
 
@@ -138,8 +160,7 @@ void WorkManager::addToWatcher(const QString& path)
         if (!QFileInfo(sensorPath).isDir())
             continue;
         watchDirectory(sensorPath);
-        if (cameras.contains(sensor.key()))
-            sensor.value()->enqueue(sensorPath);
+        sensor.value()->enqueue(sensorPath);
     }
 }
 

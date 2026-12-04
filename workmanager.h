@@ -4,11 +4,13 @@
 #include <QFileSystemWatcher>
 #include <QHash>
 #include <QImage>
+#include <QJsonObject>
 #include <QObject>
 #include <QTimer>
 #include "sensor/sensor.h"
 
 class CameraSensor;
+class MissionCapture;
 
 class WorkManager : public QObject
 {
@@ -20,12 +22,17 @@ public slots:
     void start();
     void selectCamera(const QString& name);
     void acknowledgeFrame();
+    void acceptMission(const QJsonObject& mission);
+    void setPrompts(const QJsonObject& prompts);
 
 signals:
     void cameraNamesChanged(const QStringList& names);
     void frameReady(const QString& name, const QImage& image);
     void logMessage(const QString& message);
     void configurationLoaded(const QString& configPath);
+    void missionStatusChanged(const QString& status);
+    void missionProgressChanged(int saved, int target);
+    void missionCompletionRequested(const QString& dispatchId);
 
 private:
     void addToWatcher(const QString& path);
@@ -47,7 +54,7 @@ private:
     QHash<QString, CameraSensor*> cameras;
     CameraSensor* selectedCamera = nullptr;
 
-    QStringList vlm_cam_list;
+    MissionCapture* missionCapture = nullptr;
 
     QString displayedPath;
     bool framePending = false;
