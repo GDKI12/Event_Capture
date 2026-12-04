@@ -22,7 +22,7 @@ void Sensor::enqueueLatestFile(const QString& folderPath, const QStringList& fil
     if (files.contains(filePath))
         return;
 
-    if (files.size() == 300)
+    if (files.size() == 3000)
         files.dequeue();
 
     files.enqueue(filePath);

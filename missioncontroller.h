@@ -47,6 +47,7 @@ private:
     QNetworkReply* heartbeatReply = nullptr;
     QNetworkReply* promptsReply = nullptr;
     QNetworkReply* completionReply = nullptr;
+
     QString activeMissionId;
     QString pendingCompletionId;
     bool promptsLoaded = false;

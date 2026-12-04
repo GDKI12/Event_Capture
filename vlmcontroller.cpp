@@ -28,7 +28,7 @@ void VLMController::cancel()
 {
     ++generation;
     busy = false;
-    for (auto* reply : replies) {
+    for (QNetworkReply* reply : replies) {
         disconnect(reply, nullptr, this, nullptr);
         reply->abort();
         reply->deleteLater();
@@ -67,9 +67,9 @@ void VLMController::isVLMAlive(const QString& videoPath, const QString& prompt)
         return;
     }
     busy = true;
-    const auto token = generation;
+    const quint64 token = generation;
     emit logMessage(QStringLiteral("[INFO] VLM 상태 확인 요청: %1/health").arg(baseUrl));
-    auto* reply = manager.get(QNetworkRequest(QUrl(baseUrl + "/health")));
+    QNetworkReply* reply = manager.get(QNetworkRequest(QUrl(baseUrl + "/health")));
     replies.insert(reply);
     setTimeout(reply, healthTimeoutMs);
     connect(reply, &QNetworkReply::finished, this, [this, reply, videoPath, prompt, token] {
@@ -77,7 +77,7 @@ void VLMController::isVLMAlive(const QString& videoPath, const QString& prompt)
         reply->deleteLater();
         if (token != generation)
             return;
-        const auto message = error(reply);
+        const QString message = error(reply);
         if (!message.isEmpty()) {
             busy = false;
             emit failed(QStringLiteral("VLM 상태 확인 실패: %1").arg(message));
@@ -90,7 +90,7 @@ void VLMController::isVLMAlive(const QString& videoPath, const QString& prompt)
 
 void VLMController::infer(const QString& videoPath, const QString& prompt)
 {
-    const auto token = generation;
+    const quint64 token = generation;
     QNetworkRequest request(QUrl(baseUrl + "/v1/chat/completions"));
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
     const QJsonObject videoUrl{{"url", QUrl::fromLocalFile(videoPath).toString()}};
@@ -104,7 +104,7 @@ void VLMController::infer(const QString& videoPath, const QString& prompt)
     };
     QElapsedTimer timer;
     timer.start();
-    auto* reply = manager.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+    QNetworkReply* reply = manager.post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
     replies.insert(reply);
     setTimeout(reply, inferTimeoutMs);
     emit logMessage(QStringLiteral("[INFO] VLM 추론 요청: %1").arg(QFileInfo(videoPath).fileName()));
@@ -116,11 +116,11 @@ void VLMController::infer(const QString& videoPath, const QString& prompt)
         busy = false;
         QString message = error(reply);
         QJsonParseError parseError;
-        const auto document = QJsonDocument::fromJson(message.isEmpty() ? reply->readAll() : QByteArray(), &parseError);
-        const auto choices = document.object().value("choices").toArray();
+        const QJsonDocument document = QJsonDocument::fromJson(message.isEmpty() ? reply->readAll() : QByteArray(), &parseError);
+        const QJsonArray choices = document.object().value("choices").toArray();
         QString answer;
         if (!choices.isEmpty()) {
-            const auto result = choices.first().toObject().value("message").toObject();
+            const QJsonObject result = choices.first().toObject().value("message").toObject();
             answer = result.value("content").toString();
             if (answer.trimmed().isEmpty())
                 answer = result.value("reasoning").toString();

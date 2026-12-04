@@ -18,8 +18,6 @@ DEFINES += QT_DEPRECATED_WARNINGS
 ### opencv-4.5.1 - build from soruce
 INCLUDEPATH += /usr/local/include/opencv4
 
-### iceoryx - v2.90.0
-INCLUDEPATH += /usr/local/include/iceoryx/v2.90.0
 
 ### OpenCV 4.x may be built as a single library or as separate modules.
 LIBS += -L/usr/local/lib
@@ -28,8 +26,6 @@ exists(/usr/local/lib/libopencv_world.so)|exists(/usr/local/lib/libopencv_world.
 } else {
     LIBS += -lopencv_imgproc -lopencv_core
 }
-### iceoryx
-LIBS += -L/usr/local/lib -liceoryx_hoofs -liceoryx_platform -liceoryx_posh -liceoryx_posh_config -liceoryx_posh_gateway -liceoryx_posh_roudi
 
 SOURCES += \
     main.cpp \
@@ -39,10 +35,13 @@ SOURCES += \
     sensor/lidarsensor.cpp \
     sensor/sensor.cpp \
     videowidget.cpp \
-    workmanager.cpp
+    missionwidget.cpp \
+    workmanager.cpp \
+    missioncontroller.cpp \
+    vlmcontroller.cpp \
+    missionlogic.cpp
 
 HEADERS += \
-    Define.h \
     define.h \
     mainwindow.h \
     sensordata.h \
@@ -50,7 +49,11 @@ HEADERS += \
     sensor/lidarsensor.h \
     sensor/sensor.h \
     videowidget.h \
-    workmanager.h
+    missionwidget.h \
+    workmanager.h \
+    missioncontroller.h \
+    vlmcontroller.h \
+    missionlogic.h
 
 # Default rules for deployment.
 qnx: target.path = /tmp/$${TARGET}/bin

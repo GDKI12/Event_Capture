@@ -32,7 +32,7 @@ QString conditionText(const QJsonValue& value)
         {"road_accident", "도로 사고 현장"}
     };
     QStringList result;
-    for (const auto& item : value.toArray()) {
+    for (const QJsonValue item : value.toArray()) {
         const QString code = item.toString();
         if (!code.isEmpty())
             result.append(labels.value(code, code));
@@ -48,7 +48,7 @@ QString numberText(const QJsonValue& value)
 
 MissionWidget::MissionWidget(QWidget* parent) : QWidget(parent)
 {
-    auto* layout = new QVBoxLayout(this);
+    QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(10, 12, 10, 12);
     layout->setSpacing(10);
     title = new QLabel(tr("미션 확인 중…"), this);
@@ -96,9 +96,9 @@ void MissionWidget::showMission(const QJsonObject& mission)
 
     title->setText(QStringLiteral("Mission"));
     receivedAt->setText(tr("수신: %1").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss")));
-    const auto conditions = mission.value("conditions").toObject();
-    const auto volume = mission.value("volume").toObject();
-    const auto storage = mission.value("storageTarget").toObject();
+    const QJsonObject conditions = mission.value("conditions").toObject();
+    const QJsonObject volume = mission.value("volume").toObject();
+    const QJsonObject storage = mission.value("storageTarget").toObject();
     const QString writePath = storage.value("writePath").toString();
     QString project = mission.value("projectName").toString();
     if (project.isEmpty()) {

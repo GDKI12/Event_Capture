@@ -5,5 +5,6 @@
 
 
 const QStringList Lidar_Extention = {"*.bin", "*.pcd"};
+const QString CONFIG_PATH = "../config/config.ini";
 
 #endif // DEFINE_H

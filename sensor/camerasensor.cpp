@@ -25,7 +25,8 @@ QImage CameraSensor::readLatestFrame(const QSize& size, const QString& pixelForm
         return {};
 
     const qint64 expectedBytes = qint64(byteCount);
-    for (auto path = files.crbegin(); path != files.crend() && *path != displayedPath; ++path) {
+    for (QQueue<QString>::const_reverse_iterator path = files.crbegin();
+         path != files.crend() && *path != displayedPath; ++path) {
         QFile file(*path);
         if (!file.open(QIODevice::ReadOnly) || file.size() != expectedBytes)
             continue;
@@ -35,8 +36,8 @@ QImage CameraSensor::readLatestFrame(const QSize& size, const QString& pixelForm
             continue;
 
         QString error;
-        const auto image = SensorData::cameraImage(reinterpret_cast<const uchar*>(bytes.constData()),
-                                                   size.width(), size.height(), pixelFormat, error);
+        const QImage image = SensorData::cameraImage(reinterpret_cast<const uchar*>(bytes.constData()),
+                                                     size.width(), size.height(), pixelFormat, error);
         if (!image.isNull()) {
             displayedPath = *path;
             return image;

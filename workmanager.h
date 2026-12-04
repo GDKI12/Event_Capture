@@ -24,8 +24,8 @@ public slots:
 signals:
     void cameraNamesChanged(const QStringList& names);
     void frameReady(const QString& name, const QImage& image);
-    void sessionChanged(const QString& name);
     void logMessage(const QString& message);
+    void configurationLoaded(const QString& configPath);
 
 private:
     void addToWatcher(const QString& path);
@@ -39,8 +39,6 @@ private:
     // 설정 변수들
     QString rootPath;
     QString savePath;
-    QStringList camNameList;
-    int saveDataTime = 0;
     QSize rawSize;
     QString rawFormat;
 
@@ -48,6 +46,9 @@ private:
     QHash<QString, Sensor*> connectedSensor;
     QHash<QString, CameraSensor*> cameras;
     CameraSensor* selectedCamera = nullptr;
+
+    QStringList vlm_cam_list;
+
     QString displayedPath;
     bool framePending = false;
 };

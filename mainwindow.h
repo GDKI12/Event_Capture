@@ -2,11 +2,13 @@
 #define MAINWINDOW_H
 
 #include <QMainWindow>
+#include <QComboBox>
+#include <QPlainTextEdit>
+#include <QThread>
 
-class QComboBox;
-class QPlainTextEdit;
-class QThread;
-class VideoWidget;
+#include "videowidget.h"
+#include "missionwidget.h"
+#include "missioncontroller.h"
 
 class MainWindow : public QMainWindow
 {
