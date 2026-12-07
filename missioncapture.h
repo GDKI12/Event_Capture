@@ -3,7 +3,6 @@
 
 #include "capturefiles.h"
 
-#include <QElapsedTimer>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
@@ -32,11 +31,10 @@ signals:
     void completionRequested(const QString& dispatchId);
 
 private:
-    enum class Stage { WaitingForFrames, Encoding, Inferring, WaitingForSync, Saving, Complete };
+    enum class Stage { WaitingForFrames, Encoding, Inferring, Saving, Complete };
 
     void prepareMission();
-    QList<SynchronizedFrame> findClip(const QHash<QString, Sensor*>& sensors);
-    QList<SynchronizedFrame> synchronize(const QHash<QString, Sensor*>& sensors) const;
+    QList<SynchronizedFrame> findClip(const QHash<QString, Sensor*>& sensors) const;
     void encodeClips();
     void beginInference();
     void inferenceFinished(const QString& camera, bool matched, const QString& message);
@@ -52,10 +50,6 @@ private:
     const QSize rawSize;
     const QString rawFormat;
     const qint64 rawBytes;
-    int fps = 10;
-    int toleranceMs = 100;
-    int maxFrameGapMs = 180;
-    int syncWaitMs = 2000;
 
     QJsonObject mission;
     QJsonObject prompts;
@@ -70,14 +64,12 @@ private:
     Stage stage = Stage::WaitingForFrames;
     quint64 generation = 0;
     QString currentSession;
-    qint64 lastReference = 0;
+    qint64 lastLidarTimestamp = 0;
     QHash<QString, VLMController*> controllers;
     QSharedPointer<QTemporaryDir> temporaryClips;
     QHash<QString, QString> videos;
     QSet<QString> pending;
     QList<SynchronizedFrame> clip;
-    QList<SynchronizedFrame> archive;
-    QElapsedTimer syncWait;
 };
 
 #endif
