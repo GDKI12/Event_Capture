@@ -1,14 +1,9 @@
 #include "camerasensor.h"
 #include "sensordata.h"
 
-CameraSensor::CameraSensor(const QString& sensorName, QObject* parent) : Sensor(sensorName, parent)
+CameraSensor::CameraSensor(const QString& sensorName, QObject* parent) : Sensor(sensorName, {"*.raw"}, parent)
 {
 
-}
-
-void CameraSensor::enqueue(const QString& folderPath)
-{
-    enqueueFiles(folderPath, {"*.raw"});
 }
 
 QImage CameraSensor::readLatestFrame(const QSize& size, const QString& pixelFormat, QString& displayedPath) const

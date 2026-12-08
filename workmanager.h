@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QJsonObject>
 #include <QObject>
+#include <QSet>
 #include <QTimer>
 #include "sensor/sensor.h"
 
@@ -37,7 +38,16 @@ signals:
     void manualSaveAvailable(bool available);
 
 private:
-    void addToWatcher(const QString& path);
+    struct SensorDirectory
+    {
+        QSet<QString> filesAtStartup;
+        QStringList newFiles;
+    };
+
+    void refreshSessions(bool starting = false);
+    void refreshSensorDirectories(const QString& sessionPath, bool starting = false);
+    void refreshSensorFiles(const QString& path, const QString& sessionPath, Sensor& sensor);
+    void setCurrentSession(const QString& path);
     void onFileSystemChanged(const QString& path);
     void watchDirectory(const QString& path);
     void publishPreview();
@@ -52,6 +62,8 @@ private:
     QString rawFormat;
 
     QString currDir;
+    QSet<QString> sessions;
+    QHash<QString, SensorDirectory> sensorDirectories;
     QHash<QString, Sensor*> connectedSensor;
     QHash<QString, CameraSensor*> cameras;
     CameraSensor* selectedCamera = nullptr;

@@ -2,7 +2,8 @@
 
 #include <QDir>
 
-Sensor::Sensor(QString sensorName, QObject *parent) : QObject(parent), sensorName(sensorName)
+Sensor::Sensor(const QString& name, const QStringList& filters, QObject* parent)
+    : QObject(parent), sensorName(name), filters(filters)
 {
 
 }
@@ -20,10 +21,14 @@ void Sensor::clearFiles()
     timestampedFiles.clear();
 }
 
-void Sensor::enqueueFiles(const QString& folderPath, const QStringList& filters)
+QStringList Sensor::fileNames(const QString& folderPath) const
+{
+    return QDir(folderPath).entryList(filters, QDir::Files, QDir::Name);
+}
+
+void Sensor::enqueue(const QString& folderPath, const QStringList& entries)
 {
     const QDir directory(folderPath);
-    const QStringList entries = directory.entryList(filters, QDir::Files, QDir::Name);
     clearFiles();
     for (int index = qMax(0, entries.size() - queueCapacity()); index < entries.size(); ++index) {
         const QString& name = entries.at(index);

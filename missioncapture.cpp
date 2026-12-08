@@ -68,7 +68,7 @@ void MissionCapture::acceptMission(const QJsonObject& value)
     clearBatch();
     mission = value;
     dispatchId = mission.value("dispatchId").toString().trimmed();
-    lastLidarTimestamp = 0;
+    lastLidarTimestamps.clear();
     savedScenes = 0;
     targetScenes = 0;
     requiredFrames = 0;
@@ -197,9 +197,9 @@ void MissionCapture::poll(const QString& sessionPath, const QHash<QString, Senso
         if (frames.isEmpty())
             return;
         clip.append(frames);
+        qint64& lastLidarTimestamp = lastLidarTimestamps[sessionPath];
+        lastLidarTimestamp = qMax(lastLidarTimestamp, frames.last().timestamp);
         if (clip.size() == requiredFrames) {
-            currentSession = sessionPath;
-            lastLidarTimestamp = clip.last().timestamp;
             saveClip();
         } else {
             emit statusChanged(tr("수동 저장 수집 중 · %1 / %2묶음").arg(clip.size()).arg(requiredFrames));
@@ -210,10 +210,7 @@ void MissionCapture::poll(const QString& sessionPath, const QHash<QString, Senso
     if (prompt.isEmpty() || stage != Stage::WaitingForFrames)
         return;
 
-    if (currentSession != sessionPath) {
-        currentSession = sessionPath;
-        lastLidarTimestamp = 0;
-    }
+    qint64& lastLidarTimestamp = lastLidarTimestamps[sessionPath];
     const QList<SynchronizedFrame> frames = findFrames(sensors, lastLidarTimestamp, 0, requiredFrames);
     if (frames.size() < requiredFrames)
         return;

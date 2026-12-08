@@ -10,12 +10,6 @@
 #include "sensor/lidarsensor.h"
 
 namespace {
-QFileInfo latestSession(const QString& rootPath)
-{
-    const QFileInfoList sessions = QDir(rootPath).entryInfoList({"Sensor_Data*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-    return sessions.isEmpty() ? QFileInfo() : sessions.last();
-}
-
 QString configPath()
 {
     const QString relativePath = QStringLiteral("config/config.ini");
@@ -61,6 +55,14 @@ void WorkManager::start()
     connectedSensor["lidar"] = new LidarSensor("lidar", this);
     emit cameraNamesChanged(camNameList);
 
+    if (rootPath.isEmpty()) {
+        emit logMessage(tr("[WARN] 설정 파일(%1)에 setting/root_path가 비어 있습니다.").arg(settings.fileName()));
+    } else {
+        watchDirectory(rootPath);
+        refreshSessions(true);
+        emit logMessage(tr("[INFO] 새 센서 파일 대기 중 · %1").arg(rootPath));
+    }
+
     QStringList vlmCameras;
     const QStringList configuredVlmCameras = settings.value("setting/vlm_cam_list").toStringList();
     for (const QString& name : configuredVlmCameras) {
@@ -82,21 +84,6 @@ void WorkManager::start()
     connect(missionTimer, &QTimer::timeout, this, [this] { missionCapture->poll(currDir, connectedSensor); });
     missionTimer->start(200);
     emit configurationLoaded(configFile);
-
-    if (rootPath.isEmpty())
-    {
-        emit logMessage(tr("[WARN] 설정 파일(%1)에 setting/root_path가 비어 있습니다.").arg(settings.fileName()));
-        return;
-    }
-
-    watchDirectory(rootPath);
-    const QFileInfo session = latestSession(rootPath);
-    if (!session.exists()) {
-        emit logMessage(tr("[INFO] 센서 데이터 폴더 대기 중 · %1").arg(rootPath));
-        return;
-    }
-
-    addToWatcher(session.absoluteFilePath());
 }
 
 void WorkManager::acceptMission(const QJsonObject& mission)
@@ -143,31 +130,90 @@ void WorkManager::publishPreview()
     }
 }
 
-void WorkManager::addToWatcher(const QString& path)
+void WorkManager::refreshSessions(bool starting)
 {
-    if (currDir != path)
-    {
-        const QStringList watchedPaths = watcher.directories();
-        for (const QString& watchedPath : watchedPaths)
-        {
-            if (watchedPath != rootPath)
-                watcher.removePath(watchedPath);
+    const QDir root(rootPath);
+    const QFileInfoList entries = root.entryInfoList({"Sensor_Data*"}, QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    QSet<QString> found;
+    for (const QFileInfo& entry : entries)
+        found.insert(entry.absoluteFilePath());
+
+    const QSet<QString> removed = sessions - found;
+    for (const QString& sessionPath : removed) {
+        refreshSensorDirectories(sessionPath);
+        if (currDir == sessionPath)
+            setCurrentSession(QString());
+    }
+    const QSet<QString> previous = sessions;
+    sessions = found;
+    for (const QFileInfo& entry : entries) {
+        const QString sessionPath = entry.absoluteFilePath();
+        if (!previous.contains(sessionPath)) {
+            watchDirectory(sessionPath);
+            refreshSensorDirectories(sessionPath, starting);
         }
-        for (Sensor* sensor : connectedSensor)
-            sensor->clearFiles();
-        currDir = path;
     }
+}
 
-    watchDirectory(path);
-
-    const QDir dir(path);
+void WorkManager::refreshSensorDirectories(const QString& sessionPath, bool starting)
+{
+    const QDir directory(sessionPath);
     for (QHash<QString, Sensor*>::const_iterator sensor = connectedSensor.cbegin(); sensor != connectedSensor.cend(); ++sensor) {
-        const QString sensorPath = dir.filePath(sensor.key());
-        if (!QFileInfo(sensorPath).isDir())
+        const QString path = directory.filePath(sensor.key());
+        if (!QFileInfo(path).isDir()) {
+            if (sensorDirectories.remove(path) && currDir == sessionPath)
+                sensor.value()->clearFiles();
             continue;
-        watchDirectory(sensorPath);
-        sensor.value()->enqueue(sensorPath);
+        }
+        if (!sensorDirectories.contains(path)) {
+            watchDirectory(path);
+            if (starting) {
+                const QStringList names = sensor.value()->fileNames(path);
+                sensorDirectories[path].filesAtStartup = QSet<QString>(names.cbegin(), names.cend());
+            } else {
+                refreshSensorFiles(path, sessionPath, *sensor.value());
+            }
+        }
     }
+}
+
+void WorkManager::refreshSensorFiles(const QString& path, const QString& sessionPath, Sensor& sensor)
+{
+    SensorDirectory& directory = sensorDirectories[path];
+    const QStringList entries = sensor.fileNames(path);
+    const QSet<QString> previous(directory.newFiles.cbegin(), directory.newFiles.cend());
+    QStringList newFiles;
+    bool added = false;
+    for (const QString& name : entries) {
+        if (!directory.filesAtStartup.contains(name)) {
+            newFiles.append(name);
+            added |= !previous.contains(name);
+        }
+    }
+    if (directory.newFiles == newFiles)
+        return;
+    directory.newFiles = newFiles;
+    if (added && currDir != sessionPath)
+        setCurrentSession(sessionPath);
+    else if (currDir == sessionPath)
+        sensor.enqueue(path, directory.newFiles);
+}
+
+void WorkManager::setCurrentSession(const QString& path)
+{
+    currDir = path;
+    displayedPath.clear();
+    const QDir directory(path);
+    for (QHash<QString, Sensor*>::const_iterator sensor = connectedSensor.cbegin(); sensor != connectedSensor.cend(); ++sensor) {
+        const QString sensorPath = directory.filePath(sensor.key());
+        const QHash<QString, SensorDirectory>::const_iterator files = sensorDirectories.constFind(sensorPath);
+        if (path.isEmpty() || files == sensorDirectories.cend())
+            sensor.value()->clearFiles();
+        else
+            sensor.value()->enqueue(sensorPath, files->newFiles);
+    }
+    if (!path.isEmpty())
+        emit logMessage(tr("[INFO] 현재 센서 폴더 · %1").arg(path));
 }
 
 void WorkManager::watchDirectory(const QString& path)
@@ -175,34 +221,26 @@ void WorkManager::watchDirectory(const QString& path)
     if (watcher.directories().contains(path))
         return;
 
-    if (QFileInfo(path).isDir() && watcher.addPath(path))
-        emit logMessage(tr("[INFO] 폴더 감시 시작 · %1").arg(path));
-    else
+    if (!QFileInfo(path).isDir() || !watcher.addPath(path))
         emit logMessage(tr("[WARN] 폴더를 감시할 수 없습니다 · %1").arg(path));
 }
 
 void WorkManager::onFileSystemChanged(const QString& path)
 {
-    // 새로운 세션으로
-    if (path == rootPath)
-    {
-        const QFileInfo session = latestSession(path);
-        if (session.exists() && session.absoluteFilePath() != currDir)
-            addToWatcher(session.absoluteFilePath());
+    if (path == rootPath) {
+        refreshSessions();
         return;
     }
 
     const QFileInfo directory(path);
-    if (path == currDir)
-    {
-        if (directory.isDir())
-            addToWatcher(path);
+    if (sessions.contains(path)) {
+        refreshSensorDirectories(path);
         return;
     }
 
-    if (!directory.isDir() || directory.absolutePath() != currDir)
-        return;
-
-    if (Sensor* sensor = connectedSensor.value(directory.fileName()))
-        sensor->enqueue(path);
+    const QString sessionPath = directory.absolutePath();
+    if (sessions.contains(sessionPath) && sensorDirectories.contains(path)) {
+        if (Sensor* sensor = connectedSensor.value(directory.fileName()))
+            refreshSensorFiles(path, sessionPath, *sensor);
+    }
 }

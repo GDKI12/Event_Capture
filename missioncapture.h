@@ -71,8 +71,7 @@ private:
 
     Stage stage = Stage::WaitingForFrames;
     quint64 generation = 0;
-    QString currentSession;
-    qint64 lastLidarTimestamp = 0;
+    QHash<QString, qint64> lastLidarTimestamps;
     qint64 manualStartTimestamp = 0;
     QHash<QString, VLMController*> controllers;
     QSharedPointer<QTemporaryDir> temporaryClips;
