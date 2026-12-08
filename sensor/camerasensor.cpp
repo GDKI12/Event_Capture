@@ -14,7 +14,7 @@ void CameraSensor::enqueue(const QString& folderPath)
 QImage CameraSensor::readLatestFrame(const QSize& size, const QString& pixelFormat, QString& displayedPath) const
 {
     for (QQueue<QString>::const_reverse_iterator path = files.crbegin();
-         path != files.crend() && *path != displayedPath; ++path) {
+        path != files.crend() && *path != displayedPath; ++path) {
         QString error;
         const QImage image = SensorData::readRawImage(*path, size, pixelFormat, error);
         if (!image.isNull()) {
