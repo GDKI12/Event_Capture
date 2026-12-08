@@ -8,6 +8,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScrollBar>
 #include <QThread>
 #include <QVBoxLayout>
@@ -42,6 +43,10 @@ MainWindow::MainWindow(QWidget* parent)
     cameraSelector->setAccessibleName(tr("캠 선택"));
     cameraSelector->setToolTip(tr("표시할 카메라를 선택하세요."));
     toolbar->addWidget(cameraSelector);
+    QPushButton* manualSaveButton = new QPushButton(tr("수동 저장"), central);
+    manualSaveButton->setObjectName("manualSaveButton");
+    manualSaveButton->setEnabled(false);
+    toolbar->addWidget(manualSaveButton);
     toolbar->addStretch();
     layout->addLayout(toolbar);
     //end
@@ -102,6 +107,12 @@ MainWindow::MainWindow(QWidget* parent)
     connect(workManager, &WorkManager::missionStatusChanged, missionWidget, &MissionWidget::showProcessingStatus);
     connect(workManager, &WorkManager::missionProgressChanged, missionWidget, &MissionWidget::showProgress);
     connect(workManager, &WorkManager::missionCompletionRequested, missionController, &MissionController::completeMission);
+    connect(workManager, &WorkManager::manualSaveAvailable, manualSaveButton, &QPushButton::setEnabled);
+    connect(manualSaveButton, &QPushButton::clicked, this, [this, manualSaveButton] {
+        manualSaveButton->setEnabled(false);
+        emit manualSaveRequested(QDateTime::currentMSecsSinceEpoch());
+    });
+    connect(this, &MainWindow::manualSaveRequested, workManager, &WorkManager::startManualSave);
     connect(missionController, &MissionController::missionCheckFailed, missionWidget, &MissionWidget::showCheckFailed);
     connect(missionController, &MissionController::heartbeatStatusChanged, missionWidget, &MissionWidget::showHeartbeatStatus);
     connect(missionController, &MissionController::logMessage, this, &MainWindow::appendLog);

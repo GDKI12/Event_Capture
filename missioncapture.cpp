@@ -23,9 +23,9 @@ qint64 timestampGroup(qint64 timestamp)
     return timestamp / timestampGroupWidthMs;
 }
 
-QString cameraFileInGroup(const FileMap& files, qint64 group, qint64 rawBytes)
+QString cameraFileInGroup(const FileMap& files, qint64 group, qint64 minimumTimestamp, qint64 rawBytes)
 {
-    FileMap::const_iterator file = files.lowerBound(group * timestampGroupWidthMs);
+    FileMap::const_iterator file = files.lowerBound(qMax(group * timestampGroupWidthMs, minimumTimestamp));
     while (file != files.cend() && timestampGroup(file.key()) == group) {
         if (QFileInfo(file.value()).size() == rawBytes)
             return file.value();
@@ -65,13 +65,15 @@ void MissionCapture::acceptMission(const QJsonObject& value)
     if (value == mission)
         return;
     prompt.clear();
-    finishBatch();
+    clearBatch();
     mission = value;
     dispatchId = mission.value("dispatchId").toString().trimmed();
     lastLidarTimestamp = 0;
     savedScenes = 0;
     targetScenes = 0;
+    requiredFrames = 0;
     pendingScenes.clear();
+    setStage(Stage::WaitingForFrames);
     emit progressChanged(0, 0);
     if (mission.isEmpty())
         return;
@@ -83,14 +85,11 @@ void MissionCapture::setPrompts(const QJsonObject& value)
 {
     prompts = value;
     promptsReceived = true;
-    prepareMission();
+    preparePrompt();
 }
 
 void MissionCapture::prepareMission()
 {
-    if (mission.isEmpty() || !prompt.isEmpty() || stage == Stage::Complete)
-        return;
-
     const QJsonObject volume = mission.value("volume").toObject();
     if (dispatchId.isEmpty() || savePath.isEmpty()) {
         failMission(tr("미션 ID와 저장 경로를 확인하세요."));
@@ -130,54 +129,117 @@ void MissionCapture::prepareMission()
         requestMissionCompletion();
         return;
     }
-    if (!promptsReceived)
-        return;
-
     const qint64 frames = qint64(volume.value("clipLengthSec").toInt()) * clipFramesPerSecond;
-    if (rawBytes == 0 || vlmCameras.isEmpty() || frames <= 0 || frames > Sensor::queueCapacity()) {
-        failMission(tr("RAW 형식, 추론 카메라 또는 클립 길이를 확인하세요."));
+    if (rawBytes == 0 || archiveSensors.size() < 2 || frames <= 0 || frames > Sensor::queueCapacity()) {
+        failMission(tr("RAW 형식, 저장 카메라 또는 클립 길이를 확인하세요."));
         return;
     }
     requiredFrames = int(frames);
-    prompt = MissionLogic::createPrompt(mission, prompts, templatePath, error);
+    emit manualSaveAvailable(canStartManualSave());
+    preparePrompt();
+}
+
+void MissionCapture::preparePrompt()
+{
+    if (!promptsReceived || requiredFrames == 0 || !prompt.isEmpty() || stage == Stage::Complete)
+        return;
+
+    QString error;
+    if (vlmCameras.isEmpty())
+        error = tr("추론 카메라가 설정되지 않았습니다.");
+    else
+        prompt = MissionLogic::createPrompt(mission, prompts, templatePath, error);
+
     if (prompt.isEmpty()) {
-        failMission(error);
+        emit logMessage(tr("[WARN] 자동 추론 준비 실패 · %1").arg(error));
+        if (stage == Stage::WaitingForFrames)
+            emit statusChanged(tr("수동 저장 가능 · %1").arg(error));
+    } else if (stage == Stage::WaitingForFrames) {
+        emit statusChanged(tr("LiDAR 기준 센서 묶음 %1개 대기 중").arg(requiredFrames));
+    }
+}
+
+bool MissionCapture::canStartManualSave() const
+{
+    return requiredFrames > 0 && !pendingScenes.isEmpty()
+        && (stage == Stage::WaitingForFrames || stage == Stage::Encoding || stage == Stage::Inferring);
+}
+
+void MissionCapture::setStage(Stage value)
+{
+    stage = value;
+    emit manualSaveAvailable(canStartManualSave());
+}
+
+void MissionCapture::startManualSave(qint64 clickedAt)
+{
+    if (!canStartManualSave() || clickedAt <= 0) {
+        emit manualSaveAvailable(canStartManualSave());
         return;
     }
-    emit statusChanged(tr("LiDAR 기준 센서 묶음 %1개 대기 중").arg(requiredFrames));
+    if (stage == Stage::Encoding || stage == Stage::Inferring)
+        emit logMessage(tr("[INFO] 수동 저장을 시작하여 진행 중인 자동 작업을 취소합니다."));
+    clearBatch();
+    manualStartTimestamp = clickedAt;
+    setStage(Stage::CollectingManual);
+    emit statusChanged(tr("수동 저장 수집 중 · 0 / %1묶음").arg(requiredFrames));
 }
 
 void MissionCapture::poll(const QString& sessionPath, const QHash<QString, Sensor*>& sensors)
 {
-    if (sessionPath.isEmpty() || prompt.isEmpty() || stage != Stage::WaitingForFrames)
+    if (sessionPath.isEmpty())
+        return;
+
+    if (stage == Stage::CollectingManual) {
+        const qint64 afterLidar = clip.isEmpty() ? 0 : clip.last().timestamp;
+        const QList<SynchronizedFrame> frames = findFrames(sensors, afterLidar, manualStartTimestamp,
+                                                          requiredFrames - clip.size());
+        if (frames.isEmpty())
+            return;
+        clip.append(frames);
+        if (clip.size() == requiredFrames) {
+            currentSession = sessionPath;
+            lastLidarTimestamp = clip.last().timestamp;
+            saveClip();
+        } else {
+            emit statusChanged(tr("수동 저장 수집 중 · %1 / %2묶음").arg(clip.size()).arg(requiredFrames));
+        }
+        return;
+    }
+
+    if (prompt.isEmpty() || stage != Stage::WaitingForFrames)
         return;
 
     if (currentSession != sessionPath) {
         currentSession = sessionPath;
         lastLidarTimestamp = 0;
     }
-    clip = findClip(sensors);
-    if (clip.isEmpty())
+    const QList<SynchronizedFrame> frames = findFrames(sensors, lastLidarTimestamp, 0, requiredFrames);
+    if (frames.size() < requiredFrames)
         return;
+    clip = frames;
     lastLidarTimestamp = clip.last().timestamp;
     encodeClips();
 }
 
-QList<SynchronizedFrame> MissionCapture::findClip(const QHash<QString, Sensor*>& sensors) const
+QList<SynchronizedFrame> MissionCapture::findFrames(const QHash<QString, Sensor*>& sensors, qint64 afterLidar,
+                                                    qint64 minimumTimestamp, int limit) const
 {
     const Sensor* lidarSensor = sensors.value(QStringLiteral("lidar"));
     if (!lidarSensor)
         return {};
     for (const QString& name : archiveSensors) {
         const Sensor* sensor = sensors.value(name);
-        if (!sensor || sensor->queuedFiles().size() < requiredFrames)
+        if (!sensor || sensor->queuedFiles().isEmpty())
             return {};
     }
 
     const FileMap& reference = lidarSensor->queuedFiles();
-    qint64 lastGroup = lastLidarTimestamp > 0 ? timestampGroup(lastLidarTimestamp) : -1;
+    qint64 lastGroup = afterLidar > 0 ? timestampGroup(afterLidar) : -1;
+    FileMap::const_iterator lidar = afterLidar >= minimumTimestamp
+        ? reference.upperBound(afterLidar) : reference.lowerBound(minimumTimestamp);
     QList<SynchronizedFrame> result;
-    for (FileMap::const_iterator lidar = reference.upperBound(lastLidarTimestamp); lidar != reference.cend(); ++lidar) {
+    for (; lidar != reference.cend(); ++lidar) {
         const qint64 group = timestampGroup(lidar.key());
         if (group == lastGroup || QFileInfo(lidar.value()).size() <= 0)
             continue;
@@ -187,7 +249,7 @@ QList<SynchronizedFrame> MissionCapture::findClip(const QHash<QString, Sensor*>&
         for (const QString& name : archiveSensors) {
             if (name == "lidar")
                 continue;
-            const QString path = cameraFileInGroup(sensors.value(name)->queuedFiles(), group, rawBytes);
+            const QString path = cameraFileInGroup(sensors.value(name)->queuedFiles(), group, minimumTimestamp, rawBytes);
             if (path.isEmpty())
                 break;
             frame.files.insert(name, path);
@@ -196,10 +258,10 @@ QList<SynchronizedFrame> MissionCapture::findClip(const QHash<QString, Sensor*>&
             continue;
 
         result.append(frame);
-        if (result.size() == requiredFrames)
-            return result;
+        if (result.size() == limit)
+            break;
     }
-    return {};
+    return result;
 }
 
 void MissionCapture::encodeClips()
@@ -213,7 +275,7 @@ void MissionCapture::encodeClips()
         failMission(temporaryClips->errorString());
         return;
     }
-    stage = Stage::Encoding;
+    setStage(Stage::Encoding);
     emit statusChanged(tr("%1개 카메라의 임시 영상 생성 중").arg(vlmCameras.size()));
     pending.clear();
     for (const QString& camera : vlmCameras)
@@ -223,6 +285,8 @@ void MissionCapture::encodeClips()
     const QSize size = rawSize;
     const QString format = rawFormat;
     const QSharedPointer<QTemporaryDir> directory = temporaryClips;
+    encodingCancelled.reset(new std::atomic_bool(false));
+    const QSharedPointer<std::atomic_bool> cancelled = encodingCancelled;
     for (int cameraIndex = 0; cameraIndex < vlmCameras.size(); ++cameraIndex) {
         const QString camera = vlmCameras.at(cameraIndex);
         const QString filename = QStringLiteral("camera-%1.mp4").arg(cameraIndex);
@@ -245,8 +309,9 @@ void MissionCapture::encodeClips()
             if (pending.isEmpty())
                 beginInference();
         });
-        watcher->setFuture(QtConcurrent::run([directory, filename, paths, size, format] {
-            return CaptureFiles::encodeClip(paths, QDir(directory->path()).filePath(filename), size, format, clipFramesPerSecond);
+        watcher->setFuture(QtConcurrent::run([directory, filename, paths, size, format, cancelled] {
+            return CaptureFiles::encodeClip(paths, QDir(directory->path()).filePath(filename), size, format,
+                                            clipFramesPerSecond, *cancelled);
         }));
     }
 }
@@ -258,7 +323,7 @@ void MissionCapture::beginInference()
         finishBatch();
         return;
     }
-    stage = Stage::Inferring;
+    setStage(Stage::Inferring);
     emit statusChanged(tr("VLM 추론 중"));
     for (const QString& camera : vlmCameras)
         pending.insert(camera);
@@ -276,7 +341,7 @@ void MissionCapture::inferenceFinished(const QString& camera, bool matched, cons
         for (VLMController* controller : controllers)
             controller->cancel();
         pending.clear();
-        saveMatchedScene();
+        saveClip();
     } else {
         emit logMessage(tr("[INFO] %1 · %2").arg(camera, message));
         if (pending.isEmpty())
@@ -284,17 +349,18 @@ void MissionCapture::inferenceFinished(const QString& camera, bool matched, cons
     }
 }
 
-void MissionCapture::saveMatchedScene()
+void MissionCapture::saveClip()
 {
-    stage = Stage::Saving;
-    emit statusChanged(tr("동기화된 원본 파일 저장 중"));
+    const bool manual = stage == Stage::CollectingManual;
+    setStage(Stage::Saving);
+    emit statusChanged(manual ? tr("수동 저장 · 원본 파일 저장 중") : tr("동기화된 원본 파일 저장 중"));
     const QList<SynchronizedFrame> frames = clip;
     const QString destination = pendingScenes.first();
     const QString id = dispatchId;
     const qint64 frameBytes = rawBytes;
     const quint64 batch = generation;
     QFutureWatcher<QString>* watcher = new QFutureWatcher<QString>(this);
-    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, destination, batch] {
+    connect(watcher, &QFutureWatcher<QString>::finished, this, [this, watcher, destination, batch, manual] {
         const QString error = watcher->result();
         watcher->deleteLater();
         if (batch != generation)
@@ -306,7 +372,8 @@ void MissionCapture::saveMatchedScene()
         pendingScenes.removeFirst();
         ++savedScenes;
         emit progressChanged(savedScenes, targetScenes);
-        emit logMessage(tr("[INFO] 동기화 장면 저장 완료 · %1").arg(destination));
+        emit logMessage(manual ? tr("[INFO] 수동 저장 완료 · %1").arg(destination)
+                               : tr("[INFO] 동기화 장면 저장 완료 · %1").arg(destination));
         finishBatch();
     });
     watcher->setFuture(QtConcurrent::run([frames, destination, id, frameBytes] {
@@ -314,28 +381,38 @@ void MissionCapture::saveMatchedScene()
     }));
 }
 
-void MissionCapture::finishBatch()
+void MissionCapture::clearBatch()
 {
     ++generation;
+    if (encodingCancelled)
+        encodingCancelled->store(true);
+    encodingCancelled.clear();
     for (VLMController* controller : controllers)
         controller->cancel();
     temporaryClips.clear();
     pending.clear();
     videos.clear();
     clip.clear();
-    stage = Stage::WaitingForFrames;
-    if (!prompt.isEmpty()) {
-        if (savedScenes == targetScenes) {
-            requestMissionCompletion();
-        } else {
+    manualStartTimestamp = 0;
+}
+
+void MissionCapture::finishBatch()
+{
+    clearBatch();
+    if (targetScenes > 0 && savedScenes == targetScenes) {
+        requestMissionCompletion();
+    } else {
+        setStage(Stage::WaitingForFrames);
+        if (prompt.isEmpty())
+            emit statusChanged(tr("수동 저장 가능"));
+        else
             emit statusChanged(tr("다음 클립의 LiDAR 기준 센서 묶음 %1개 대기 중").arg(requiredFrames));
-        }
     }
 }
 
 void MissionCapture::requestMissionCompletion()
 {
-    stage = Stage::Complete;
+    setStage(Stage::Complete);
     emit statusChanged(tr("목표 장면 저장 완료 · 서버 확인 대기 중"));
     emit completionRequested(dispatchId);
 }
@@ -343,8 +420,8 @@ void MissionCapture::requestMissionCompletion()
 void MissionCapture::failMission(const QString& reason)
 {
     prompt.clear();
-    finishBatch();
-    stage = Stage::Complete;
+    clearBatch();
+    setStage(Stage::Complete);
     emit statusChanged(reason);
     emit logMessage(tr("[ERROR] 미션 수집 중지 · %1").arg(reason));
 }

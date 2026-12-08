@@ -2,6 +2,7 @@
 #include "sensordata.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -14,8 +15,12 @@
 #include <limits>
 
 QString CaptureFiles::encodeClip(const QStringList& files, const QString& output, const QSize& size,
-                                 const QString& pixelFormat, int fps)
+                                 const QString& pixelFormat, int fps, const std::atomic_bool& cancelled)
 {
+    const QString cancelledMessage = QStringLiteral("동영상 생성을 취소했습니다.");
+    if (cancelled.load())
+        return cancelledMessage;
+
     const quint64 rgbBytes = quint64(size.width()) * size.height() * 3;
     if (size.isEmpty() || rgbBytes > std::numeric_limits<int>::max())
         return QStringLiteral("동영상 프레임 크기가 잘못되었습니다.");
@@ -33,6 +38,8 @@ QString CaptureFiles::encodeClip(const QStringList& files, const QString& output
 
     QString error;
     for (const QString& path : files) {
+        if (cancelled.load())
+            break;
         const QImage image = SensorData::readRawImage(path, size, pixelFormat, error);
         if (image.isNull())
             break;
@@ -46,17 +53,27 @@ QString CaptureFiles::encodeClip(const QStringList& files, const QString& output
             error = QStringLiteral("FFmpeg에 프레임을 전달할 수 없습니다.");
             break;
         }
-        while (encoder.bytesToWrite() > 0 && encoder.waitForBytesWritten(15000)) {}
+        QElapsedTimer writeWait;
+        writeWait.start();
+        while (encoder.bytesToWrite() > 0 && encoder.state() == QProcess::Running
+               && !cancelled.load() && writeWait.elapsed() < 15000) {
+            if (encoder.waitForBytesWritten(100))
+                writeWait.restart();
+        }
         if (encoder.bytesToWrite() > 0) {
             error = QStringLiteral("FFmpeg에 프레임을 전달하는 중 오류 또는 시간 초과가 발생했습니다.");
             break;
         }
     }
 
-    if (error.isEmpty()) {
+    if (error.isEmpty() && !cancelled.load()) {
         encoder.closeWriteChannel();
-        if (encoder.waitForFinished(30000) && encoder.exitStatus() == QProcess::NormalExit
-            && encoder.exitCode() == 0 && QFileInfo(output).size() > 0)
+        QElapsedTimer finishWait;
+        finishWait.start();
+        while (encoder.state() == QProcess::Running && !cancelled.load() && finishWait.elapsed() < 30000)
+            encoder.waitForFinished(100);
+        if (!cancelled.load() && encoder.state() == QProcess::NotRunning
+            && encoder.exitStatus() == QProcess::NormalExit && encoder.exitCode() == 0 && QFileInfo(output).size() > 0)
             return {};
         error = QStringLiteral("FFmpeg 동영상 생성 실패");
     }
@@ -64,6 +81,8 @@ QString CaptureFiles::encodeClip(const QStringList& files, const QString& output
         encoder.kill();
         encoder.waitForFinished(5000);
     }
+    if (cancelled.load())
+        return cancelledMessage;
     const QString details = QString::fromLocal8Bit(encoder.readAllStandardError()).trimmed();
     return details.isEmpty() ? error : error + QStringLiteral(" · ") + details;
 }

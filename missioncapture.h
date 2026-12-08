@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QSet>
 #include <QSharedPointer>
+#include <atomic>
 
 class Sensor;
 class QTemporaryDir;
@@ -22,6 +23,7 @@ public:
                    QObject* parent = nullptr);
     void acceptMission(const QJsonObject& value);
     void setPrompts(const QJsonObject& value);
+    void startManualSave(qint64 clickedAt);
     void poll(const QString& sessionPath, const QHash<QString, Sensor*>& sensors);
 
 signals:
@@ -29,16 +31,22 @@ signals:
     void statusChanged(const QString& status);
     void progressChanged(int saved, int target);
     void completionRequested(const QString& dispatchId);
+    void manualSaveAvailable(bool available);
 
 private:
-    enum class Stage { WaitingForFrames, Encoding, Inferring, Saving, Complete };
+    enum class Stage { WaitingForFrames, CollectingManual, Encoding, Inferring, Saving, Complete };
 
     void prepareMission();
-    QList<SynchronizedFrame> findClip(const QHash<QString, Sensor*>& sensors) const;
+    void preparePrompt();
+    QList<SynchronizedFrame> findFrames(const QHash<QString, Sensor*>& sensors, qint64 afterLidar,
+                                       qint64 minimumTimestamp, int limit) const;
     void encodeClips();
     void beginInference();
     void inferenceFinished(const QString& camera, bool matched, const QString& message);
-    void saveMatchedScene();
+    void saveClip();
+    bool canStartManualSave() const;
+    void setStage(Stage value);
+    void clearBatch();
     void finishBatch();
     void requestMissionCompletion();
     void failMission(const QString& reason);
@@ -65,8 +73,10 @@ private:
     quint64 generation = 0;
     QString currentSession;
     qint64 lastLidarTimestamp = 0;
+    qint64 manualStartTimestamp = 0;
     QHash<QString, VLMController*> controllers;
     QSharedPointer<QTemporaryDir> temporaryClips;
+    QSharedPointer<std::atomic_bool> encodingCancelled;
     QHash<QString, QString> videos;
     QSet<QString> pending;
     QList<SynchronizedFrame> clip;

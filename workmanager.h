@@ -24,6 +24,7 @@ public slots:
     void acknowledgeFrame();
     void acceptMission(const QJsonObject& mission);
     void setPrompts(const QJsonObject& prompts);
+    void startManualSave(qint64 clickedAt);
 
 signals:
     void cameraNamesChanged(const QStringList& names);
@@ -33,6 +34,7 @@ signals:
     void missionStatusChanged(const QString& status);
     void missionProgressChanged(int saved, int target);
     void missionCompletionRequested(const QString& dispatchId);
+    void manualSaveAvailable(bool available);
 
 private:
     void addToWatcher(const QString& path);

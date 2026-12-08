@@ -21,6 +21,7 @@ public:
 signals:
     void cameraSelected(const QString& cameraName);
     void frameConsumed();
+    void manualSaveRequested(qint64 clickedAt);
 
 private slots:
     void appendLog(const QString& message);

@@ -77,6 +77,7 @@ void WorkManager::start()
     connect(missionCapture, &MissionCapture::statusChanged, this, &WorkManager::missionStatusChanged);
     connect(missionCapture, &MissionCapture::progressChanged, this, &WorkManager::missionProgressChanged);
     connect(missionCapture, &MissionCapture::completionRequested, this, &WorkManager::missionCompletionRequested);
+    connect(missionCapture, &MissionCapture::manualSaveAvailable, this, &WorkManager::manualSaveAvailable);
     QTimer* missionTimer = new QTimer(this);
     connect(missionTimer, &QTimer::timeout, this, [this] { missionCapture->poll(currDir, connectedSensor); });
     missionTimer->start(200);
@@ -106,6 +107,11 @@ void WorkManager::acceptMission(const QJsonObject& mission)
 void WorkManager::setPrompts(const QJsonObject& prompts)
 {
     missionCapture->setPrompts(prompts);
+}
+
+void WorkManager::startManualSave(qint64 clickedAt)
+{
+    missionCapture->startManualSave(clickedAt);
 }
 
 void WorkManager::selectCamera(const QString& name)
